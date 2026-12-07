@@ -358,6 +358,9 @@
       <div class="nav-item" id="nav-pnl" onclick="goTo('pnl')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/><polyline points="2 20 22 20"/></svg>Profit &amp; Loss
       </div>
+      <div class="nav-item" id="nav-cash" onclick="goTo('cash')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg>Cash at Hand
+      </div>
       <div class="sidebar-label" style="margin-top:20px">Account</div>
       <div class="nav-item" id="nav-settings" onclick="goTo('settings')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Settings
@@ -575,11 +578,55 @@
   </div>
 </div>
 
+<!-- Cash at Hand Entry Modal (Capital Injection, Capital Withdrawal & Expenses) -->
+<div class="modal-bg" id="mCashEntry">
+  <div class="modal" style="max-width:490px">
+    <div class="modal-header"><h3 id="mCashTitle">Capital &amp; Cash Movement</h3><button class="modal-close" onclick="closeModal('mCashEntry')">&times;</button></div>
+    <div class="modal-body">
+      <div id="ce_capitalBanner" style="background:var(--navy-light);border-radius:var(--radius-sm);padding:10px 14px;font-size:13px;color:var(--navy);margin-bottom:16px;display:flex;justify-content:space-between;align-items:center">
+        <span>Current Net Business Capital:</span>
+        <strong id="ce_netCapDisp">GHS 0.00</strong>
+      </div>
+      <div class="form-row">
+        <div class="fg">
+          <label>Action / Transaction Type *</label>
+          <select id="ce_type" onchange="onCashTypeChange()">
+            <option value="capital_in">Add Capital Injection (+)</option>
+            <option value="capital_out">Withdraw Part of Capital (−)</option>
+            <option value="expense">Operating Expense (−)</option>
+          </select>
+        </div>
+        <div class="fg"><label>Amount (GHS) *</label><input type="number" id="ce_amount" placeholder="0.00" min="0.01" step="0.01" /></div>
+      </div>
+      <div class="form-row">
+        <div class="fg"><label>Date *</label><input type="date" id="ce_date" /></div>
+        <div class="fg">
+          <label>Source / Channel</label>
+          <select id="ce_category">
+            <option value="Owner Capital Injection">Owner Cash / Personal Funds</option>
+            <option value="MoMo Business Float">MoMo Business Wallet</option>
+            <option value="Bank Account Transfer">Bank Account Transfer</option>
+            <option value="Owner Capital Withdrawal">Owner Capital Withdrawal</option>
+            <option value="Operating Expense">Operating Expense</option>
+          </select>
+        </div>
+      </div>
+      <div class="fg"><label>Description / Notes *</label><input id="ce_note" placeholder="e.g. Initial business capital or partial capital withdrawal" /></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="closeModal('mCashEntry')">Cancel</button>
+      <button class="btn btn-green" id="ce_saveBtn" onclick="saveCashEntry()">Save Capital Entry</button>
+    </div>
+  </div>
+</div>
+
 <!-- Firebase + App Logic -->
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <!-- jsPDF: used by the Loan Default Penalty Module to generate real, downloadable penalty-notice PDFs -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<!-- ExcelJS: used to generate styled, formula-driven printable Excel workbooks (.xlsx) -->
+<script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <script>
 
 // ================================================================
@@ -607,7 +654,9 @@ let cache = {
   },
   clients:[], loans:[], repayments:[],
   // --- Loan Default Penalty Module data ---
-  penalties:[], penaltyNotices:[]
+  penalties:[], penaltyNotices:[],
+  // --- Cash at Hand Module data ---
+  cashEntries:[]
 };
 let session = null;
 let editClientId = null;
@@ -670,18 +719,20 @@ async function loadAllData() {
       await fdb.collection('settings').doc('admin').set(cache.admin);
     }
 
-    const [cs, ls, rs, ps, ns] = await Promise.all([
+    const [cs, ls, rs, ps, ns, ces] = await Promise.all([
       fdb.collection('clients').get(),
       fdb.collection('loans').get(),
       fdb.collection('repayments').get(),
       fdb.collection('penalties').get(),
-      fdb.collection('penaltyNotices').get()
+      fdb.collection('penaltyNotices').get(),
+      fdb.collection('cashEntries').get()
     ]);
     cache.clients        = cs.docs.map(d => ({ id:d.id, ...d.data() }));
     cache.loans          = ls.docs.map(d => ({ id:d.id, ...d.data() }));
     cache.repayments     = rs.docs.map(d => ({ id:d.id, ...d.data() }));
     cache.penalties      = ps.docs.map(d => ({ id:d.id, ...d.data() }));
     cache.penaltyNotices = ns.docs.map(d => ({ id:d.id, ...d.data() }));
+    cache.cashEntries    = ces.docs.map(d => ({ id:d.id, ...d.data() }));
   } catch(e) {
     hideLoading();
     alert('Failed to connect to database. Check your internet connection.\n\n' + e.message);
@@ -750,7 +801,7 @@ window.doLogin = doLogin;
 
 function doLogout() {
   session = null;
-  cache = { admin: cache.admin, clients:[], loans:[], repayments:[] };
+  cache = { admin: cache.admin, clients:[], loans:[], repayments:[], penalties:[], penaltyNotices:[], cashEntries:[] };
   document.getElementById('appPage').classList.remove('active');
   document.getElementById('loginPage').classList.add('active');
   document.getElementById('adminBody').style.display = 'none';
@@ -779,7 +830,7 @@ function goTo(page) {
   const c = document.getElementById('mainContent');
   ({ dashboard:renderDashboard, clients:renderClients, loans:renderLoans,
      repayments:renderRepayments, statements:renderStatements,
-     pnl:renderPnL, penalties:renderPenalties, settings:renderSettings })[page](c);
+     pnl:renderPnL, cash:renderCashAtHand, penalties:renderPenalties, settings:renderSettings })[page](c);
 }
 window.goTo = goTo;
 
@@ -795,6 +846,7 @@ function renderDashboard(c) {
   const active         = cache.loans.filter(l => l.status === 'active').length;
   // Total estimated interest = 10% × principal × tenure for every loan
   const totalEstInterest = cache.loans.reduce((s,l) => s + (l.principal * 0.10 * l.tenure), 0);
+  const cashMetrics    = calcCashAtHandMetrics();
 
   const recent = [...cache.repayments].sort((a,b) => new Date(b.date) - new Date(a.date)).slice(0, 8);
   const rows = recent.map(r => {
@@ -812,8 +864,17 @@ function renderDashboard(c) {
   }).join('');
 
   c.innerHTML = `
-    <div class="page-title">Dashboard</div>
-    <div class="page-sub">Live overview — Emmanuel &amp; Sons Loan Consultancy</div>
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;margin-bottom:6px">
+      <div>
+        <div class="page-title">Dashboard</div>
+        <div class="page-sub" style="margin-bottom:16px">Live overview — Emmanuel &amp; Sons Loan Consultancy</div>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button class="btn btn-outline" onclick="goTo('cash')">Cash at Hand: <strong style="color:var(--green-dark);margin-left:4px">${fmt(cashMetrics.cashAtHand)}</strong></button>
+        <button class="btn btn-outline" onclick="openCashEntryModal('capital_in')">+ Capital Injection</button>
+        <button class="btn btn-green" onclick="exportPortfolioExcel()">⬇ Export Excel Schedule</button>
+      </div>
+    </div>
     <div class="stats-grid">
       <div class="stat-card green"><div class="stat-label">Total Disbursed</div><div class="stat-value">${fmt(disbursed)}</div><div class="stat-sub">${cache.loans.length} loans total</div></div>
       <div class="stat-card gold"><div class="stat-label">Total Collected</div><div class="stat-value">${fmt(collected)}</div><div class="stat-sub">${cache.repayments.length} payments</div></div>
@@ -822,6 +883,7 @@ function renderDashboard(c) {
       <div class="stat-card" style="border-top:3px solid var(--green-mid)"><div class="stat-label">Est. Total Interest</div><div class="stat-value" style="color:var(--green-dark)">${fmt(totalEstInterest)}</div><div class="stat-sub">10%/mo × tenure, all loans</div></div>
       <div class="stat-card"><div class="stat-label">Total Clients</div><div class="stat-value">${cache.clients.length}</div><div class="stat-sub">${cache.clients.filter(c => c.status === 'active').length} active</div></div>
       <div class="stat-card"><div class="stat-label">Active Loans</div><div class="stat-value">${active}</div><div class="stat-sub">of ${cache.loans.length} total</div></div>
+      <div class="stat-card" style="border-top:3px solid #0284c7;cursor:pointer" onclick="goTo('cash')"><div class="stat-label">Cash at Hand</div><div class="stat-value" style="color:${cashMetrics.cashAtHand >= 0 ? 'var(--navy)' : 'var(--danger)'}">${fmt(cashMetrics.cashAtHand)}</div><div class="stat-sub">Available liquidity · click to manage</div></div>
     </div>
     <div class="card">
       <div class="card-header">
@@ -998,6 +1060,7 @@ function renderLoans(c) {
     <div class="toolbar">
       <input class="search-input" placeholder="Search loans..." oninput="filterTbl(this,'tblLoans')" />
       <button class="btn btn-green" onclick="openAddLoan()">+ New Loan</button>
+      <button class="btn btn-navy" onclick="exportPortfolioExcel()">⬇ Export Excel Schedule</button>
     </div>
     <div class="card">
       <div class="table-wrap">
@@ -1443,51 +1506,86 @@ function generatePnL() {
   to.setMonth(to.getMonth() + 1);
   if (from > to) { alert('From must be before To.'); return; }
 
-  const loansInRange = cache.loans.filter(l => { const d = new Date(l.startDate); return d >= from && d < to; });
-  const repsInRange  = cache.repayments.filter(r => { const d = new Date(r.date); return d >= from && d < to; });
+  const inRange = (dtStr) => {
+    if (!dtStr) return false;
+    const d = new Date(dtStr);
+    return d >= from && d < to;
+  };
 
-  const totalFees      = loansInRange.reduce((s,l) => s + l.principal * 0.04, 0);
-  const totalInterest  = repsInRange.reduce((s,r) => {
+  const loansInRange     = cache.loans.filter(l => inRange(l.startDate));
+  const repsInRange      = cache.repayments.filter(r => inRange(r.date));
+  const penaltiesInRange = (cache.penalties || []).filter(p => p.status === 'active' && inRange((p.appliedAt || '').slice(0, 10) || p.dueDate));
+  const cashInRange      = (cache.cashEntries || []).filter(e => inRange(e.date));
+
+  const totalFees        = loansInRange.reduce((s, l) => s + Number(l.principal || 0) * 0.04, 0);
+  const totalInterest    = repsInRange.reduce((s, r) => {
     const loan = cache.loans.find(l => l.id === r.loanId);
-    return loan ? s + loan.principal * 0.10 : s;
+    return loan ? s + Number(loan.principal || 0) * 0.10 : s;
   }, 0);
-  // Estimated total interest = 10% × principal × tenure for loans in range
-  const totalEstInterest = loansInRange.reduce((s,l) => s + (l.principal * 0.10 * l.tenure), 0);
-  const totalCollected = repsInRange.reduce((s,r) => s + r.amount, 0);
-  const totalDisbursed = loansInRange.reduce((s,l) => s + l.principal, 0);
-  const principalRecovered = repsInRange.reduce((s,r) => {
+  const totalPenalties   = penaltiesInRange.reduce((s, p) => s + Number(p.penaltyAmount || 0), 0);
+  const totalEstInterest = loansInRange.reduce((s, l) => s + (Number(l.principal || 0) * 0.10 * Number(l.tenure || 0)), 0);
+
+  // Operating Expenses (deducted from Gross Income to get true Net Profit)
+  const totalExpenses    = cashInRange
+    .filter(e => (e.type === 'expense' || e.type === 'out') && !isCapitalOutEntry(e))
+    .reduce((s, e) => s + Number(e.amount || 0), 0);
+
+  // Owner Capital Movements (equity/liquidity movements — excluded from P&L Net Profit)
+  const periodCapIn      = cashInRange.filter(e => isCapitalInEntry(e) || e.type === 'in').reduce((s, e) => s + Number(e.amount || 0), 0);
+  const periodCapOut     = cashInRange.filter(e => isCapitalOutEntry(e)).reduce((s, e) => s + Number(e.amount || 0), 0);
+
+  const totalCollected   = repsInRange.reduce((s, r) => s + Number(r.amount || 0), 0);
+  const totalDisbursed   = loansInRange.reduce((s, l) => s + Number(l.principal || 0), 0);
+  const principalRecovered = repsInRange.reduce((s, r) => {
     const loan = cache.loans.find(l => l.id === r.loanId);
     if (!loan) return s;
     return s + (calcLoan(loan.principal, loan.tenure).monthly - loan.principal * 0.10);
   }, 0);
-  const totalIncome = totalFees + totalInterest;
-  const netProfit   = totalIncome;
+
+  const totalIncome = Math.round((totalFees + totalInterest + totalPenalties) * 100) / 100;
+  const netProfit   = Math.round((totalIncome - totalExpenses) * 100) / 100;
 
   const months = [];
   const cursor = new Date(from);
   while (cursor < to) {
     const yr = cursor.getFullYear(), mo = cursor.getMonth();
-    const mStart = new Date(yr, mo, 1), mEnd = new Date(yr, mo+1, 1);
-    const mLoans = cache.loans.filter(l => { const d = new Date(l.startDate); return d >= mStart && d < mEnd; });
-    const mReps  = cache.repayments.filter(r => { const d = new Date(r.date); return d >= mStart && d < mEnd; });
-    const mFees  = mLoans.reduce((s,l) => s + l.principal * 0.04, 0);
-    const mInt   = mReps.reduce((s,r) => {
+    const mStart = new Date(yr, mo, 1), mEnd = new Date(yr, mo + 1, 1);
+    const inMonth = (dtStr) => {
+      if (!dtStr) return false;
+      const d = new Date(dtStr);
+      return d >= mStart && d < mEnd;
+    };
+
+    const mLoans = cache.loans.filter(l => inMonth(l.startDate));
+    const mReps  = cache.repayments.filter(r => inMonth(r.date));
+    const mPens  = (cache.penalties || []).filter(p => p.status === 'active' && inMonth((p.appliedAt || '').slice(0, 10) || p.dueDate));
+    const mCash  = (cache.cashEntries || []).filter(e => inMonth(e.date));
+
+    const mFees  = mLoans.reduce((s, l) => s + Number(l.principal || 0) * 0.04, 0);
+    const mInt   = mReps.reduce((s, r) => {
       const loan = cache.loans.find(l => l.id === r.loanId);
-      return loan ? s + loan.principal * 0.10 : s;
+      return loan ? s + Number(loan.principal || 0) * 0.10 : s;
     }, 0);
+    const mPen   = mPens.reduce((s, p) => s + Number(p.penaltyAmount || 0), 0);
+    const mExp   = mCash.filter(e => (e.type === 'expense' || e.type === 'out') && !isCapitalOutEntry(e)).reduce((s, e) => s + Number(e.amount || 0), 0);
+    const mInc   = mFees + mInt + mPen;
+    const mNet   = mInc - mExp;
+
     months.push({
-      label: cursor.toLocaleDateString('en-GH', {month:'long', year:'numeric'}),
-      mFees, mInt, mEstInt: mLoans.reduce((s,l) => s + (l.principal * 0.10 * l.tenure), 0),
-      mIncome: mFees + mInt,
-      mCollected: mReps.reduce((s,r) => s + r.amount, 0),
-      mDisbursed: mLoans.reduce((s,l) => s + l.principal, 0),
+      label: cursor.toLocaleDateString('en-GH', { month: 'long', year: 'numeric' }),
+      mFees, mInt, mPen, mExp,
+      mEstInt: mLoans.reduce((s, l) => s + (Number(l.principal || 0) * 0.10 * Number(l.tenure || 0)), 0),
+      mIncome: mInc,
+      mNetProfit: mNet,
+      mCollected: mReps.reduce((s, r) => s + Number(r.amount || 0), 0),
+      mDisbursed: mLoans.reduce((s, l) => s + Number(l.principal || 0), 0),
       loanCount: mLoans.length
     });
     cursor.setMonth(cursor.getMonth() + 1);
   }
 
-  const fromLabel = from.toLocaleDateString('en-GH', {month:'long', year:'numeric'});
-  const toLabel   = new Date(toVal+'-01').toLocaleDateString('en-GH', {month:'long', year:'numeric'});
+  const fromLabel = from.toLocaleDateString('en-GH', { month: 'long', year: 'numeric' });
+  const toLabel   = new Date(toVal + '-01').toLocaleDateString('en-GH', { month: 'long', year: 'numeric' });
 
   const monthRows = months.map(m => `
     <tr>
@@ -1495,8 +1593,10 @@ function generatePnL() {
       <td>${m.loanCount}</td>
       <td class="text-green fw-600">${fmt(m.mFees)}</td>
       <td class="text-green fw-600">${fmt(m.mInt)}</td>
-      <td style="color:var(--gold-dark);font-weight:600">${fmt(m.mEstInt)}</td>
+      <td class="text-green fw-600">${fmt(m.mPen)}</td>
       <td class="text-green fw-600">${fmt(m.mIncome)}</td>
+      <td class="text-danger">${fmt(m.mExp)}</td>
+      <td class="fw-600" style="color:${m.mNetProfit >= 0 ? 'var(--green-dark)' : 'var(--danger)'}">${fmt(m.mNetProfit)}</td>
       <td>${fmt(m.mCollected)}</td>
       <td>${fmt(m.mDisbursed)}</td>
     </tr>`).join('');
@@ -1519,25 +1619,27 @@ function generatePnL() {
         <div class="stats-grid" style="margin-bottom:28px">
           <div class="stat-card green"><div class="stat-label">Processing Fees</div><div class="stat-value" style="font-size:20px">${fmt(totalFees)}</div><div class="stat-sub">${loansInRange.length} loans disbursed</div></div>
           <div class="stat-card green"><div class="stat-label">Interest Income</div><div class="stat-value" style="font-size:20px">${fmt(totalInterest)}</div><div class="stat-sub">${repsInRange.length} payments received</div></div>
+          <div class="stat-card green"><div class="stat-label">Penalty Revenue</div><div class="stat-value" style="font-size:20px">${fmt(totalPenalties)}</div><div class="stat-sub">${penaltiesInRange.length} penalties assessed</div></div>
+          <div class="stat-card" style="border-top:3px solid var(--green-dark)"><div class="stat-label">Gross Revenue</div><div class="stat-value" style="font-size:20px;color:var(--green-dark)">${fmt(totalIncome)}</div><div class="stat-sub">Fees + Interest + Penalties</div></div>
+          <div class="stat-card danger"><div class="stat-label">Operating Expenses</div><div class="stat-value" style="font-size:20px;color:var(--danger)">${fmt(totalExpenses)}</div><div class="stat-sub">Deducted from revenue</div></div>
+          <div class="stat-card" style="border-top:3px solid ${profitColor}"><div class="stat-label">Net Profit</div><div class="stat-value" style="font-size:20px;color:${profitColor}">${fmt(netProfit)}</div><div class="stat-sub">Gross Revenue − Expenses</div></div>
           <div class="stat-card" style="border-top:3px solid var(--gold)"><div class="stat-label">Est. Total Interest</div><div class="stat-value" style="font-size:20px;color:var(--gold-dark)">${fmt(totalEstInterest)}</div><div class="stat-sub">10%/mo × tenure (projected)</div></div>
-          <div class="stat-card" style="border-top:3px solid var(--green-dark)"><div class="stat-label">Total Income</div><div class="stat-value" style="font-size:20px;color:var(--green-dark)">${fmt(totalIncome)}</div><div class="stat-sub">Fees + Interest</div></div>
-          <div class="stat-card"><div class="stat-label">Cash Collected</div><div class="stat-value" style="font-size:20px">${fmt(totalCollected)}</div><div class="stat-sub">Total repayments</div></div>
-          <div class="stat-card gold"><div class="stat-label">Principal Disbursed</div><div class="stat-value" style="font-size:20px">${fmt(totalDisbursed)}</div><div class="stat-sub">New loans issued</div></div>
-          <div class="stat-card" style="border-top:3px solid ${profitColor}"><div class="stat-label">Net Profit</div><div class="stat-value" style="font-size:20px;color:${profitColor}">${fmt(netProfit)}</div><div class="stat-sub">Fees + Interest earned</div></div>
         </div>
         <div style="margin-bottom:24px">
           <div style="font-size:15px;font-weight:600;color:var(--navy);margin-bottom:14px;padding-bottom:8px;border-bottom:1px solid var(--border)">Monthly Breakdown</div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Month</th><th>Loans</th><th>Fees (4%)</th><th>Interest (10%)</th><th>Est. Total Interest</th><th>Total Income</th><th>Cash Collected</th><th>Disbursed</th></tr></thead>
+              <thead><tr><th>Month</th><th>Loans</th><th>Fees (4%)</th><th>Interest (10%)</th><th>Penalties</th><th>Gross Income</th><th>Expenses</th><th>Net Profit</th><th>Collected</th><th>Disbursed</th></tr></thead>
               <tbody>
                 ${monthRows}
                 <tr style="background:var(--green-light);font-weight:700">
                   <td>TOTAL</td><td>${loansInRange.length}</td>
                   <td style="color:var(--green-dark)">${fmt(totalFees)}</td>
                   <td style="color:var(--green-dark)">${fmt(totalInterest)}</td>
-                  <td style="color:var(--gold-dark)">${fmt(totalEstInterest)}</td>
+                  <td style="color:var(--green-dark)">${fmt(totalPenalties)}</td>
                   <td style="color:var(--green-dark)">${fmt(totalIncome)}</td>
+                  <td style="color:var(--danger)">${fmt(totalExpenses)}</td>
+                  <td style="color:${profitColor}">${fmt(netProfit)}</td>
                   <td>${fmt(totalCollected)}</td>
                   <td>${fmt(totalDisbursed)}</td>
                 </tr>
@@ -1547,28 +1649,37 @@ function generatePnL() {
         </div>
         <div>
           <div style="font-size:15px;font-weight:600;color:var(--navy);margin-bottom:14px;padding-bottom:8px;border-bottom:1px solid var(--border)">Formal Income Statement</div>
-          <div style="max-width:480px">
-            <div style="display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border);font-size:13px;color:var(--text-muted)"><span>INCOME</span></div>
+          <div style="max-width:520px">
+            <div style="display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border);font-size:13px;color:var(--text-muted)"><span>REVENUE / INCOME</span></div>
             <div style="display:flex;justify-content:space-between;padding:10px 16px;border-bottom:1px dashed var(--border);font-size:14px"><span>Processing Fees (4% of principal)</span><span class="fw-600 text-green">${fmt(totalFees)}</span></div>
             <div style="display:flex;justify-content:space-between;padding:10px 16px;border-bottom:1px dashed var(--border);font-size:14px"><span>Interest Income (10%/month, received)</span><span class="fw-600 text-green">${fmt(totalInterest)}</span></div>
+            <div style="display:flex;justify-content:space-between;padding:10px 16px;border-bottom:1px dashed var(--border);font-size:14px"><span>Default Penalty Revenue (assessed)</span><span class="fw-600 text-green">${fmt(totalPenalties)}</span></div>
             <div style="display:flex;justify-content:space-between;padding:10px 16px;border-bottom:1px solid var(--border);font-size:14px;background:var(--gold-light)"><span style="color:var(--gold-dark);font-weight:600">Estimated Total Interest (projected, all tenures)</span><span style="color:var(--gold-dark);font-weight:600">${fmt(totalEstInterest)}</span></div>
-            <div style="display:flex;justify-content:space-between;padding:12px 0;border-bottom:2px solid var(--navy);font-size:15px;font-weight:700"><span>TOTAL INCOME</span><span style="color:var(--green-dark)">${fmt(totalIncome)}</span></div>
-            <div style="display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border);font-size:13px;color:var(--text-muted);margin-top:4px"><span>CASH FLOWS (Reference)</span></div>
-            <div style="display:flex;justify-content:space-between;padding:10px 16px;border-bottom:1px dashed var(--border);font-size:14px"><span>Principal Disbursed</span><span class="fw-600 text-danger">${fmt(totalDisbursed)}</span></div>
-            <div style="display:flex;justify-content:space-between;padding:10px 16px;border-bottom:2px solid var(--navy);font-size:14px"><span>Principal Recovered</span><span class="fw-600 text-green">+ ${fmt(principalRecovered)}</span></div>
-            <div style="display:flex;justify-content:space-between;padding:16px 0;font-size:18px;font-weight:700">
+            <div style="display:flex;justify-content:space-between;padding:12px 0;border-bottom:2px solid var(--navy);font-size:15px;font-weight:700"><span>TOTAL GROSS INCOME</span><span style="color:var(--green-dark)">${fmt(totalIncome)}</span></div>
+
+            <div style="display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border);font-size:13px;color:var(--text-muted);margin-top:8px"><span>OPERATING EXPENSES</span></div>
+            <div style="display:flex;justify-content:space-between;padding:10px 16px;border-bottom:2px solid var(--navy);font-size:14px"><span>Operating Expenses (recorded in period)</span><span class="fw-600 text-danger">− ${fmt(totalExpenses)}</span></div>
+
+            <div style="display:flex;justify-content:space-between;padding:16px 0;border-bottom:2px solid var(--navy);font-size:18px;font-weight:700">
               <span>NET PROFIT</span>
               <span style="color:${profitColor}">${fmt(netProfit)}</span>
             </div>
+
+            <div style="display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border);font-size:13px;color:var(--text-muted);margin-top:12px"><span>CAPITAL &amp; PORTFOLIO CASH FLOWS (Non-P&amp;L Reference)</span></div>
+            <div style="display:flex;justify-content:space-between;padding:9px 16px;border-bottom:1px dashed var(--border);font-size:14px"><span>Owner Capital Injected (period)</span><span class="fw-600 text-green">+ ${fmt(periodCapIn)}</span></div>
+            <div style="display:flex;justify-content:space-between;padding:9px 16px;border-bottom:1px dashed var(--border);font-size:14px"><span>Owner Capital Withdrawn (period)</span><span class="fw-600 text-danger">− ${fmt(periodCapOut)}</span></div>
+            <div style="display:flex;justify-content:space-between;padding:9px 16px;border-bottom:1px dashed var(--border);font-size:14px"><span>Loan Principal Disbursed (period)</span><span class="fw-600 text-danger">− ${fmt(totalDisbursed)}</span></div>
+            <div style="display:flex;justify-content:space-between;padding:9px 16px;border-bottom:1px solid var(--border);font-size:14px"><span>Loan Principal Recovered (period)</span><span class="fw-600 text-green">+ ${fmt(principalRecovered)}</span></div>
           </div>
         </div>
-        <div style="font-size:11px;color:var(--text-muted);padding-top:14px;border-top:1px solid var(--border);margin-top:8px">
-          Net Profit = Processing Fees + Interest Income (received). Est. Total Interest = 10%/month × principal × tenure for all loans in range (full-lifecycle projection). Principal disbursed and recovered are cash flow references only.
+        <div style="font-size:11px;color:var(--text-muted);padding-top:14px;border-top:1px solid var(--border);margin-top:12px">
+          Standard Accounting Basis: Net Profit = Gross Revenue (Processing Fees + Interest Income + Default Penalties) − Operating Expenses. Owner capital injections, capital withdrawals, and loan principal disbursements/recoveries are balance-sheet &amp; cash-flow movements and do not inflate or reduce Net Profit.
         </div>
       </div>
     </div>
-    <div style="display:flex;gap:12px;margin-top:16px">
+    <div style="display:flex;gap:12px;margin-top:16px;flex-wrap:wrap">
       <button class="btn btn-green" onclick="window.print()">🖨 Print / Save PDF</button>
+      <button class="btn btn-navy" onclick="exportPortfolioExcel()">⬇ Export Full Excel Workbook</button>
     </div>`;
 }
 window.generatePnL = generatePnL;
@@ -2654,11 +2765,961 @@ function buildNoticePDFDoc(snap, noticeNumber, version) {
 }
 
 
+
+// ================================================================
+//  CASH AT HAND & OWNER CAPITAL MODULE
+//  ----------------------------------------------------------------
+//  Tracks:
+//    1. Owner Capital Account:
+//         Total Capital Injected − Capital Withdrawn = Net Owner Capital
+//    2. Real-Time Cash at Hand (Money with user currently):
+//         Net Owner Capital + Repayments Collected + 4% Fees
+//         − Gross Principal Disbursed − Operating Expenses
+// ================================================================
+function isCapitalInEntry(e) {
+  return e.type === 'capital_in' || (e.type === 'in' && (e.category || '').toLowerCase().includes('capital'));
+}
+function isCapitalOutEntry(e) {
+  return e.type === 'capital_out' || (e.type === 'out' && (e.category || '').toLowerCase().includes('withdrawal'));
+}
+
+function calcCashAtHandMetrics() {
+  const grossPrincipalDisbursed = cache.loans.reduce((s, l) => s + Number(l.principal || 0), 0);
+  const processingFeesCollected = cache.loans.reduce((s, l) => s + Number(l.principal || 0) * 0.04, 0);
+  const netCashDisbursed        = grossPrincipalDisbursed - processingFeesCollected;
+  const repaymentsCollected     = cache.repayments.reduce((s, r) => s + Number(r.amount || 0), 0);
+
+  const entries = cache.cashEntries || [];
+  const capitalInjected = entries.filter(e => isCapitalInEntry(e) || e.type === 'in').reduce((s, e) => s + Number(e.amount || 0), 0);
+  const capitalWithdrawn = entries.filter(e => isCapitalOutEntry(e)).reduce((s, e) => s + Number(e.amount || 0), 0);
+  const operatingExpenses = entries.filter(e => (e.type === 'expense' || e.type === 'out') && !isCapitalOutEntry(e)).reduce((s, e) => s + Number(e.amount || 0), 0);
+
+  const netCapital    = Math.round((capitalInjected - capitalWithdrawn) * 100) / 100;
+  const manualIn      = capitalInjected;
+  const manualOut     = Math.round((capitalWithdrawn + operatingExpenses) * 100) / 100;
+
+  const totalInflows  = repaymentsCollected + processingFeesCollected + manualIn;
+  const totalOutflows = grossPrincipalDisbursed + manualOut;
+  const cashAtHand    = Math.round((totalInflows - totalOutflows) * 100) / 100;
+
+  return {
+    grossPrincipalDisbursed,
+    processingFeesCollected,
+    netCashDisbursed,
+    repaymentsCollected,
+    capitalInjected,
+    capitalWithdrawn,
+    netCapital,
+    operatingExpenses,
+    manualIn,
+    manualOut,
+    totalInflows,
+    totalOutflows,
+    cashAtHand
+  };
+}
+
+function buildCashLedger() {
+  const items = [];
+
+  // 1. Loan disbursements (Net Cash Disbursed = Principal - 4% Processing Fee)
+  cache.loans.forEach(l => {
+    const cl = cache.clients.find(c => c.id === l.clientId);
+    const principal = Number(l.principal || 0);
+    const fee = Math.round(principal * 0.04 * 100) / 100;
+    const netOut = Math.round((principal - fee) * 100) / 100;
+    items.push({
+      id: l.id,
+      date: l.startDate || '',
+      type: 'Loan Disbursement',
+      direction: 'out',
+      isCapital: false,
+      party: cl ? cl.name : l.clientId,
+      reference: l.id,
+      description: `Principal ${fmt(principal)} less 4% fee (${fmt(fee)})`,
+      inAmount: 0,
+      outAmount: netOut,
+      deletable: false
+    });
+  });
+
+  // 2. Client repayments (Cash Inflow)
+  cache.repayments.forEach(r => {
+    const ln = cache.loans.find(l => l.id === r.loanId);
+    const cl = cache.clients.find(c => c.id === ln?.clientId);
+    items.push({
+      id: r.id,
+      date: r.date || '',
+      type: 'Loan Repayment',
+      direction: 'in',
+      isCapital: false,
+      party: cl ? cl.name : (ln?.clientId || '—'),
+      reference: r.ref || r.id,
+      description: `${r.loanId} (${r.month || 'Payment'})`,
+      inAmount: Number(r.amount || 0),
+      outAmount: 0,
+      deletable: false
+    });
+  });
+
+  // 3. Capital Injections, Capital Withdrawals & Expenses
+  (cache.cashEntries || []).forEach(e => {
+    const capIn  = isCapitalInEntry(e) || e.type === 'in';
+    const capOut = isCapitalOutEntry(e);
+    const label  = capIn ? 'Capital Injection (+)' : (capOut ? 'Capital Withdrawal (−)' : 'Operating Expense (−)');
+    items.push({
+      id: e.id,
+      date: e.date || '',
+      type: label,
+      direction: capIn ? 'in' : 'out',
+      isCapital: capIn || capOut,
+      party: e.category || (capIn ? 'Owner Capital' : 'Withdrawal / Expense'),
+      reference: e.id,
+      description: e.note || '—',
+      inAmount: capIn ? Number(e.amount || 0) : 0,
+      outAmount: !capIn ? Number(e.amount || 0) : 0,
+      deletable: true
+    });
+  });
+
+  // Sort chronologically to compute running balance
+  items.sort((a, b) => new Date(a.date || '1970-01-01') - new Date(b.date || '1970-01-01'));
+  let running = 0;
+  items.forEach(it => {
+    running = Math.round((running + it.inAmount - it.outAmount) * 100) / 100;
+    it.runningBalance = running;
+  });
+  return items;
+}
+
+function renderCashAtHand(c) {
+  const m = calcCashAtHandMetrics();
+  const ledger = buildCashLedger().slice().reverse();
+  const capitalHistory = ledger.filter(it => it.isCapital);
+
+  const rows = ledger.map(it => `
+    <tr>
+      <td>${fmtD(it.date)}</td>
+      <td><span class="badge ${it.direction === 'in' ? 'badge-green' : (it.isCapital ? 'badge-gold' : 'badge-red')}">${it.type}</span></td>
+      <td><strong>${it.party}</strong></td>
+      <td style="font-size:13px;color:var(--text-muted)">${it.description}</td>
+      <td class="fw-600 text-green">${it.inAmount > 0 ? '+ ' + fmt(it.inAmount) : '—'}</td>
+      <td class="fw-600 text-danger">${it.outAmount > 0 ? '− ' + fmt(it.outAmount) : '—'}</td>
+      <td class="fw-600" style="color:${it.runningBalance >= 0 ? 'var(--navy)' : 'var(--danger)'}">${fmt(it.runningBalance)}</td>
+      <td>${it.deletable ? `<button class="btn-del" onclick="deleteCashEntry('${it.id}')">Del</button>` : '<span style="font-size:11px;color:var(--text-muted)">Auto</span>'}</td>
+    </tr>`).join('');
+
+  const capRows = capitalHistory.map(it => `
+    <tr>
+      <td>${fmtD(it.date)}</td>
+      <td><span class="badge ${it.direction === 'in' ? 'badge-green' : 'badge-gold'}">${it.type}</span></td>
+      <td>${it.party}</td>
+      <td style="font-size:13px;color:var(--text-muted)">${it.description}</td>
+      <td class="fw-600 ${it.direction === 'in' ? 'text-green' : 'text-danger'}">${it.direction === 'in' ? '+ ' + fmt(it.inAmount) : '− ' + fmt(it.outAmount)}</td>
+      <td><button class="btn-del" onclick="deleteCashEntry('${it.id}')">Del</button></td>
+    </tr>`).join('');
+
+  c.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;margin-bottom:6px">
+      <div>
+        <div class="page-title">Cash at Hand &amp; Capital</div>
+        <div class="page-sub" style="margin-bottom:16px">Manage owner capital injections, partial withdrawals &amp; cash currently with you</div>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button class="btn btn-green" onclick="openCashEntryModal('capital_in')">+ Add Capital Injection</button>
+        <button class="btn btn-outline" style="border-color:var(--gold);color:var(--gold-dark)" onclick="openCashEntryModal('capital_out')">− Withdraw Part of Capital</button>
+        <button class="btn btn-outline" onclick="openCashEntryModal('expense')">− Record Expense</button>
+        <button class="btn btn-navy" onclick="exportPortfolioExcel()">⬇ Export Excel Schedule</button>
+      </div>
+    </div>
+
+    <div class="stats-grid">
+      <div class="stat-card" style="border-top:3px solid #0284c7;background:${m.cashAtHand >= 0 ? '#f0f9ff' : 'var(--danger-light)'}">
+        <div class="stat-label">Current Cash at Hand</div>
+        <div class="stat-value" style="font-size:24px;color:${m.cashAtHand >= 0 ? 'var(--navy)' : 'var(--danger)'}">${fmt(m.cashAtHand)}</div>
+        <div class="stat-sub">Money currently with you</div>
+      </div>
+      <div class="stat-card navy">
+        <div class="stat-label">Net Business Capital</div>
+        <div class="stat-value" style="font-size:20px">${fmt(m.netCapital)}</div>
+        <div class="stat-sub">Injected: ${fmt(m.capitalInjected)} · Withdrawn: ${fmt(m.capitalWithdrawn)}</div>
+      </div>
+      <div class="stat-card green">
+        <div class="stat-label">Repayments Collected</div>
+        <div class="stat-value" style="font-size:20px">${fmt(m.repaymentsCollected)}</div>
+        <div class="stat-sub">+4% Fees: ${fmt(m.processingFeesCollected)}</div>
+      </div>
+      <div class="stat-card gold">
+        <div class="stat-label">Net Cash Disbursed</div>
+        <div class="stat-value" style="font-size:20px">${fmt(m.netCashDisbursed)}</div>
+        <div class="stat-sub">Expenses: ${fmt(m.operatingExpenses)}</div>
+      </div>
+    </div>
+
+    <!-- Quick Capital Injection / Withdrawal Card -->
+    <div class="card" style="margin-bottom:20px">
+      <div class="card-header">
+        <h3>Capital Injection &amp; Withdrawal Entry</h3>
+        <span style="font-size:12px;color:var(--text-muted)">Net Owner Capital: <strong style="color:var(--navy)">${fmt(m.netCapital)}</strong></span>
+      </div>
+      <div class="card-body">
+        <div class="form-row" style="grid-template-columns:1.2fr 1fr 1fr 1.4fr auto;align-items:end;gap:12px">
+          <div class="fg" style="margin-bottom:0">
+            <label>Capital Action</label>
+            <select id="qcap_type" onchange="onQuickCapTypeChange()">
+              <option value="capital_in">Add Capital Injection (+)</option>
+              <option value="capital_out">Withdraw Part of Capital (−)</option>
+            </select>
+          </div>
+          <div class="fg" style="margin-bottom:0">
+            <label>Amount (GHS)</label>
+            <input type="number" id="qcap_amount" placeholder="0.00" min="0.01" step="0.01" />
+          </div>
+          <div class="fg" style="margin-bottom:0">
+            <label>Date</label>
+            <input type="date" id="qcap_date" value="${new Date().toISOString().split('T')[0]}" />
+          </div>
+          <div class="fg" style="margin-bottom:0">
+            <label>Source / Note</label>
+            <input type="text" id="qcap_note" placeholder="e.g. Owner capital top-up" />
+          </div>
+          <div>
+            <button class="btn btn-green" id="qcap_btn" onclick="saveQuickCapital()" style="height:41px;white-space:nowrap">+ Add Capital</button>
+          </div>
+        </div>
+        ${capitalHistory.length ? `
+          <div class="table-wrap" style="margin-top:18px;border-top:1px solid var(--border);padding-top:12px">
+            <table>
+              <thead><tr><th>Date</th><th>Action</th><th>Source</th><th>Note</th><th>Amount</th><th></th></tr></thead>
+              <tbody>${capRows}</tbody>
+            </table>
+          </div>` : ''}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h3>Full Cash Movement Ledger (${ledger.length} entries)</h3>
+        <input class="search-input" style="min-width:200px;padding:6px 12px" placeholder="Filter cash movements..." oninput="filterTbl(this,'tblCashLedger')" />
+      </div>
+      <div class="table-wrap">
+        <table id="tblCashLedger">
+          <thead><tr><th>Date</th><th>Type</th><th>Client / Source</th><th>Details</th><th>Cash In</th><th>Cash Out</th><th>Running Cash</th><th>Action</th></tr></thead>
+          <tbody>${rows || '<tr><td colspan="8" style="text-align:center;padding:32px;color:var(--text-muted)">No cash movements recorded yet.</td></tr>'}</tbody>
+        </table>
+      </div>
+    </div>`;
+}
+window.renderCashAtHand = renderCashAtHand;
+
+function onQuickCapTypeChange() {
+  const t = document.getElementById('qcap_type').value;
+  const btn = document.getElementById('qcap_btn');
+  const note = document.getElementById('qcap_note');
+  if (t === 'capital_in') {
+    btn.textContent = '+ Add Capital';
+    btn.className = 'btn btn-green';
+    note.placeholder = 'e.g. Owner capital top-up';
+  } else {
+    btn.textContent = '− Withdraw Capital';
+    btn.className = 'btn btn-navy';
+    note.placeholder = 'e.g. Partial capital withdrawal by owner';
+  }
+}
+window.onQuickCapTypeChange = onQuickCapTypeChange;
+
+async function saveQuickCapital() {
+  const type   = document.getElementById('qcap_type').value;
+  const amount = parseFloat(document.getElementById('qcap_amount').value);
+  const date   = document.getElementById('qcap_date').value;
+  const note   = document.getElementById('qcap_note').value.trim() || (type === 'capital_in' ? 'Owner capital injection' : 'Owner partial capital withdrawal');
+
+  if (!amount || amount <= 0 || !date) {
+    alert('Please enter a valid amount and date.');
+    return;
+  }
+
+  const m = calcCashAtHandMetrics();
+  if (type === 'capital_out' && amount > m.netCapital) {
+    if (!confirm(`Withdrawal amount (${fmt(amount)}) exceeds current Net Business Capital (${fmt(m.netCapital)}). Proceed anyway?`)) return;
+  }
+
+  showLoading(type === 'capital_in' ? 'Adding capital injection...' : 'Recording capital withdrawal...');
+  try {
+    const newId = 'CSH-' + String(Date.now()).slice(-7);
+    const entry = {
+      id: newId,
+      type,
+      amount: Math.round(amount * 100) / 100,
+      date,
+      category: type === 'capital_in' ? 'Owner Capital Injection' : 'Owner Capital Withdrawal',
+      note,
+      createdAt: new Date().toISOString()
+    };
+    await fsSet('cashEntries', newId, entry);
+    if (!cache.cashEntries) cache.cashEntries = [];
+    cache.cashEntries.push(entry);
+    await auditLog(type === 'capital_in' ? 'capital_injected' : 'capital_withdrawn', entry);
+    showToast(type === 'capital_in' ? 'Capital injection added!' : 'Capital withdrawal recorded!');
+    goTo('cash');
+  } catch (e) {
+    showToast('Failed to save capital entry.', 'error');
+  }
+  hideLoading();
+}
+window.saveQuickCapital = saveQuickCapital;
+
+function onCashTypeChange() {
+  const type = document.getElementById('ce_type').value;
+  const title = document.getElementById('mCashTitle');
+  const cat   = document.getElementById('ce_category');
+  const note  = document.getElementById('ce_note');
+  const btn   = document.getElementById('ce_saveBtn');
+
+  if (type === 'capital_in') {
+    title.textContent = 'Add Capital Injection';
+    cat.value = 'Owner Capital Injection';
+    note.placeholder = 'e.g. Initial business capital or capital top-up';
+    btn.textContent = 'Add Capital';
+    btn.className = 'btn btn-green';
+  } else if (type === 'capital_out') {
+    title.textContent = 'Withdraw Part of Capital';
+    cat.value = 'Owner Capital Withdrawal';
+    note.placeholder = 'e.g. Owner partial capital withdrawal';
+    btn.textContent = 'Withdraw Capital';
+    btn.className = 'btn btn-navy';
+  } else {
+    title.textContent = 'Record Operating Expense';
+    cat.value = 'Operating Expense';
+    note.placeholder = 'e.g. Office supplies, transport, airtime';
+    btn.textContent = 'Save Expense';
+    btn.className = 'btn btn-navy';
+  }
+}
+window.onCashTypeChange = onCashTypeChange;
+
+function openCashEntryModal(defaultType = 'capital_in') {
+  const m = calcCashAtHandMetrics();
+  document.getElementById('ce_netCapDisp').textContent = fmt(m.netCapital);
+  document.getElementById('ce_type').value   = defaultType;
+  document.getElementById('ce_amount').value = '';
+  document.getElementById('ce_date').value   = new Date().toISOString().split('T')[0];
+  document.getElementById('ce_note').value   = '';
+  onCashTypeChange();
+  openModal('mCashEntry');
+}
+window.openCashEntryModal = openCashEntryModal;
+
+async function saveCashEntry() {
+  const type     = document.getElementById('ce_type').value;
+  const amount   = parseFloat(document.getElementById('ce_amount').value);
+  const date     = document.getElementById('ce_date').value;
+  const category = document.getElementById('ce_category').value;
+  const note     = document.getElementById('ce_note').value.trim();
+
+  if (!amount || amount <= 0 || !date || !note) {
+    alert('Please enter a valid amount, date, and description.');
+    return;
+  }
+
+  const m = calcCashAtHandMetrics();
+  if (type === 'capital_out' && amount > m.netCapital) {
+    if (!confirm(`Withdrawal amount (${fmt(amount)}) exceeds current Net Business Capital (${fmt(m.netCapital)}). Proceed anyway?`)) return;
+  }
+
+  showLoading('Saving entry...');
+  try {
+    const newId = 'CSH-' + String(Date.now()).slice(-7);
+    const entry = {
+      id: newId,
+      type,
+      amount: Math.round(amount * 100) / 100,
+      date,
+      category,
+      note,
+      createdAt: new Date().toISOString()
+    };
+    await fsSet('cashEntries', newId, entry);
+    if (!cache.cashEntries) cache.cashEntries = [];
+    cache.cashEntries.push(entry);
+    await auditLog('cash_entry_created', entry);
+    showToast('Entry recorded!');
+    closeModal('mCashEntry');
+    goTo('cash');
+  } catch (e) {
+    showToast('Failed to save entry.', 'error');
+  }
+  hideLoading();
+}
+window.saveCashEntry = saveCashEntry;
+
+async function deleteCashEntry(id) {
+  if (!confirm('Delete this entry?')) return;
+  showLoading('Deleting entry...');
+  try {
+    await fsDel('cashEntries', id);
+    cache.cashEntries = (cache.cashEntries || []).filter(e => e.id !== id);
+    await auditLog('cash_entry_deleted', { id });
+    showToast('Entry deleted.');
+    goTo('cash');
+  } catch (e) {
+    showToast('Failed to delete entry.', 'error');
+  }
+  hideLoading();
+}
+window.deleteCashEntry = deleteCashEntry;
+
+// ================================================================
+//  PRINTABLE EXCEL SCHEDULE EXPORT (ExcelJS)
+//  ----------------------------------------------------------------
+//  Generates a multi-sheet, landscape print-ready .xlsx workbook
+//  matching the structure, formulas, color palette, and status
+//  categories of Loan_Portfolio_Schedule_Updated_GHS.xlsx:
+//    Sheet 1: "Portfolio Summary" (Executive KPIs, Cash at Hand,
+//             Revenue Breakdown, Status Breakdown & Top 5 Watchlist)
+//    Sheet 2: "Loan Portfolio" (All Loans with live Excel formulas)
+//    Sheet 3: "Transactions & Cash Ledger" (All Repayments & Cash
+//             Movements with running Cash at Hand balance)
+// ================================================================
+function classifyLoanExportStatus(loan) {
+  const bal = getBalanceEx(loan);
+  const isCompleted = loan.status === 'completed' || bal.balance <= 0;
+  const isRestructured = !!(loan.restructure && loan.restructure.active);
+  if (isCompleted) {
+    return isRestructured ? 'Completed - Restructured' : 'Completed';
+  }
+  if (isRestructured) return 'Active - Restructured';
+  const pst = getPenaltyStatus(loan);
+  if (pst.code === 'grace') return 'Active - Grace Period';
+  return 'Active';
+}
+
+async function exportPortfolioExcel() {
+  if (typeof ExcelJS === 'undefined') {
+    alert('Excel export library is still loading. Please check your internet connection and try again.');
+    return;
+  }
+
+  showLoading('Building printable Excel workbook...');
+  try {
+    const wb = new ExcelJS.Workbook();
+    wb.creator = 'Emmanuel & Sons Loan Consultancy';
+    wb.created = new Date();
+
+    const todayStr = new Date().toLocaleDateString('en-GH', { month: 'long', day: 'numeric', year: 'numeric' });
+    const fileDate = new Date().toISOString().slice(0, 10);
+
+    // Palette matching Loan_Portfolio_Schedule_Updated_GHS.xlsx
+    const C_DARK_GREEN  = 'FF1B4332';
+    const C_MID_GREEN   = 'FF2D6A4F';
+    const C_ZEBRA_GREEN = 'FFF4F9F6';
+    const C_MINT_ACCENT = 'FFD8F3DC';
+    const C_TOTAL_GRAY  = 'FFE9ECEF';
+    const C_CREAM_INPUT = 'FFFFFDF0';
+    const C_WHITE       = 'FFFFFFFF';
+    const C_TEXT_DARK   = 'FF1E293B';
+    const C_TEXT_MUTED  = 'FF475569';
+    const C_BORDER      = 'FFD1D5DB';
+
+    const thinBorder = {
+      top:    { style: 'thin', color: { argb: C_BORDER } },
+      bottom: { style: 'thin', color: { argb: C_BORDER } },
+      left:   { style: 'thin', color: { argb: C_BORDER } },
+      right:  { style: 'thin', color: { argb: C_BORDER } }
+    };
+    const totalBorder = {
+      top:    { style: 'thin',   color: { argb: C_DARK_GREEN } },
+      bottom: { style: 'double', color: { argb: C_DARK_GREEN } },
+      left:   { style: 'thin',   color: { argb: C_BORDER } },
+      right:  { style: 'thin',   color: { argb: C_BORDER } }
+    };
+
+    // Sort loans by Loan ID for clean deterministic ordering
+    const sortedLoans = [...cache.loans].sort((a, b) => String(a.id).localeCompare(String(b.id)));
+    const startRow = 7;
+    const endRow   = Math.max(startRow, startRow + sortedLoans.length - 1);
+    const totalRow = endRow + 1;
+
+    // ============================================================
+    //  SHEET 1: PORTFOLIO SUMMARY
+    // ============================================================
+    const wsSum = wb.addWorksheet('Portfolio Summary', {
+      pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 1 }
+    });
+    wsSum.views = [{ showGridLines: true }];
+
+    wsSum.mergeCells('A1:I1');
+    wsSum.getCell('A1').value = 'LOAN PORTFOLIO EXECUTIVE SUMMARY';
+    wsSum.getCell('A1').fill  = { type: 'pattern', pattern: 'solid', fgColor: { argb: C_DARK_GREEN } };
+    wsSum.getCell('A1').font  = { name: 'Calibri', size: 15, bold: true, color: { argb: C_WHITE } };
+    wsSum.getCell('A1').alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+    wsSum.getRow(1).height = 30;
+
+    wsSum.mergeCells('A2:I2');
+    wsSum.getCell('A2').value = `Portfolio Health, Cash at Hand, Fee & Interest Yield (4% Processing Fee, 10%/mo Interest) & Status Breakdown | As of ${todayStr}`;
+    wsSum.getCell('A2').fill  = { type: 'pattern', pattern: 'solid', fgColor: { argb: C_MID_GREEN } };
+    wsSum.getCell('A2').font  = { name: 'Calibri', size: 10, color: { argb: 'FFE2E8F0' } };
+    wsSum.getCell('A2').alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+    wsSum.getRow(2).height = 20;
+
+    // Section 1 Header
+    wsSum.mergeCells('A4:C4');
+    wsSum.getCell('A4').value = '1. PORTFOLIO FINANCIAL & REVENUE OVERVIEW';
+    wsSum.getCell('A4').font  = { name: 'Calibri', size: 11, bold: true, color: { argb: C_DARK_GREEN } };
+
+    wsSum.mergeCells('E4:G4');
+    wsSum.getCell('E4').value = 'REVENUE & CASH AT HAND SUMMARY';
+    wsSum.getCell('E4').font  = { name: 'Calibri', size: 11, bold: true, color: { argb: C_DARK_GREEN } };
+
+    // Left table headers (A5:C5)
+    ['Financial Metric', 'Amount (GHS)', '% of Principal'].forEach((h, i) => {
+      const cell = wsSum.getCell(5, i + 1);
+      cell.value = h;
+      cell.fill  = { type: 'pattern', pattern: 'solid', fgColor: { argb: C_DARK_GREEN } };
+      cell.font  = { name: 'Calibri', size: 10, bold: true, color: { argb: C_WHITE } };
+      cell.alignment = { vertical: 'middle', horizontal: i === 0 ? 'left' : 'right' };
+      cell.border = thinBorder;
+    });
+
+    // Right table headers (E5:F5)
+    ['Revenue & Liquidity Component', 'Amount (GHS)'].forEach((h, i) => {
+      const cell = wsSum.getCell(5, i + 5);
+      cell.value = h;
+      cell.fill  = { type: 'pattern', pattern: 'solid', fgColor: { argb: C_DARK_GREEN } };
+      cell.font  = { name: 'Calibri', size: 10, bold: true, color: { argb: C_WHITE } };
+      cell.alignment = { vertical: 'middle', horizontal: i === 0 ? 'left' : 'right' };
+      cell.border = thinBorder;
+    });
+    wsSum.getRow(5).height = 22;
+
+    const overviewRows = [
+      { label: 'Total Gross Principal',               formula: `='Loan Portfolio'!C${totalRow}`, pct: '=B6/$B$6',  highlight: false },
+      { label: 'Processing Fees Collected (4%)',      formula: `='Loan Portfolio'!D${totalRow}`, pct: '=B7/$B$6',  highlight: false },
+      { label: 'Net Cash Disbursed to Clients',       formula: `='Loan Portfolio'!E${totalRow}`, pct: '=B8/$B$6',  highlight: false },
+      { label: 'Total Interest Charged (10%/mo)',     formula: `='Loan Portfolio'!G${totalRow}`, pct: '=B9/$B$6',  highlight: false },
+      { label: 'Total Penalties Assessed',            formula: `='Loan Portfolio'!H${totalRow}`, pct: '=B10/$B$6', highlight: false },
+      { label: 'Total Scheduled Repayment',           formula: `='Loan Portfolio'!I${totalRow}`, pct: '=B11/$B$6', highlight: true  },
+      { label: 'Total Amount Collected (Paid)',       formula: `='Loan Portfolio'!J${totalRow}`, pct: '=B12/$B$6', highlight: false },
+      { label: 'Total Outstanding Balance Due',       formula: `='Loan Portfolio'!K${totalRow}`, pct: '=B13/$B$6', highlight: true  },
+      { label: 'Total Gross Fee + Interest + Penalty',formula: '=B7+B9+B10',                      pct: '=B14/$B$6', highlight: true  }
+    ];
+
+    overviewRows.forEach((item, idx) => {
+      const r = 6 + idx;
+      const bg = item.highlight ? C_MINT_ACCENT : (idx % 2 === 1 ? C_ZEBRA_GREEN : C_WHITE);
+      const c1 = wsSum.getCell(r, 1);
+      const c2 = wsSum.getCell(r, 2);
+      const c3 = wsSum.getCell(r, 3);
+      c1.value = item.label;
+      c2.value = { formula: item.formula };
+      c3.value = { formula: item.pct };
+      c2.numFmt = '#,##0.00';
+      c3.numFmt = '0.0%';
+      [c1, c2, c3].forEach((cell, ci) => {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
+        cell.font = { name: 'Calibri', size: 10, bold: item.highlight, color: { argb: C_TEXT_DARK } };
+        cell.alignment = { vertical: 'middle', horizontal: ci === 0 ? 'left' : 'right' };
+        cell.border = thinBorder;
+      });
+    });
+
+    // Right side: Revenue Component, Owner Capital & Cash at Hand breakdown
+    const cashM = calcCashAtHandMetrics();
+    const rightOverview = [
+      { label: 'Processing Fees (4%)',               formula: '=B7',  highlight: false },
+      { label: 'Loan Interest (10%/mo)',             formula: '=B9',  highlight: false },
+      { label: 'Penalties Assessed',                 formula: '=B10', highlight: false },
+      { label: 'Owner Capital Injected (+)',         val: cashM.capitalInjected,   highlight: false },
+      { label: 'Owner Capital Withdrawn (−)',        val: cashM.capitalWithdrawn,  highlight: false },
+      { label: 'Net Business Capital',               formula: '=F9-F10',           highlight: true  },
+      { label: 'Operating Expenses (−)',             val: cashM.operatingExpenses, highlight: false },
+      { label: 'Current Cash at Hand (Liquidity)',   formula: '=B12+F11-B8-F12',   highlight: true  }
+    ];
+    rightOverview.forEach((item, idx) => {
+      const r = 6 + idx;
+      const c5 = wsSum.getCell(r, 5);
+      const c6 = wsSum.getCell(r, 6);
+      c5.value = item.label;
+      c6.value = item.formula ? { formula: item.formula } : item.val;
+      c6.numFmt = '#,##0.00';
+      const bg = item.highlight ? C_MINT_ACCENT : C_WHITE;
+      [c5, c6].forEach((cell, ci) => {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
+        cell.font = { name: 'Calibri', size: 10, bold: item.highlight, color: { argb: C_TEXT_DARK } };
+        cell.alignment = { vertical: 'middle', horizontal: ci === 0 ? 'left' : 'right' };
+        cell.border = thinBorder;
+      });
+    });
+
+    // Section 2: Breakdown by Loan Status (Rows 17..24)
+    wsSum.mergeCells('A17:E17');
+    wsSum.getCell('A17').value = '2. BREAKDOWN BY LOAN STATUS';
+    wsSum.getCell('A17').font  = { name: 'Calibri', size: 11, bold: true, color: { argb: C_DARK_GREEN } };
+
+    ['Loan Status', 'Count', 'Principal (GHS)', 'Paid (GHS)', 'Balance Due (GHS)'].forEach((h, i) => {
+      const cell = wsSum.getCell(18, i + 1);
+      cell.value = h;
+      cell.fill  = { type: 'pattern', pattern: 'solid', fgColor: { argb: C_DARK_GREEN } };
+      cell.font  = { name: 'Calibri', size: 10, bold: true, color: { argb: C_WHITE } };
+      cell.alignment = { vertical: 'middle', horizontal: i === 0 ? 'left' : 'right' };
+      cell.border = thinBorder;
+    });
+
+    const statuses = ['Active', 'Active - Restructured', 'Active - Grace Period', 'Completed', 'Completed - Restructured'];
+    statuses.forEach((stLabel, idx) => {
+      const r = 19 + idx;
+      const bg = idx % 2 === 1 ? C_ZEBRA_GREEN : C_WHITE;
+      wsSum.getCell(r, 1).value = stLabel;
+      wsSum.getCell(r, 2).value = { formula: `=COUNTIF('Loan Portfolio'!$N$${startRow}:$N$${endRow},A${r})` };
+      wsSum.getCell(r, 3).value = { formula: `=SUMIF('Loan Portfolio'!$N$${startRow}:$N$${endRow},A${r},'Loan Portfolio'!$C$${startRow}:$C$${endRow})` };
+      wsSum.getCell(r, 4).value = { formula: `=SUMIF('Loan Portfolio'!$N$${startRow}:$N$${endRow},A${r},'Loan Portfolio'!$J$${startRow}:$J$${endRow})` };
+      wsSum.getCell(r, 5).value = { formula: `=SUMIF('Loan Portfolio'!$N$${startRow}:$N$${endRow},A${r},'Loan Portfolio'!$K$${startRow}:$K$${endRow})` };
+      wsSum.getCell(r, 2).numFmt = '#,##0';
+      [3, 4, 5].forEach(ci => wsSum.getCell(r, ci).numFmt = '#,##0.00');
+      for (let ci = 1; ci <= 5; ci++) {
+        const cell = wsSum.getCell(r, ci);
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
+        cell.font = { name: 'Calibri', size: 10, bold: ci === 5, color: { argb: C_TEXT_DARK } };
+        cell.alignment = { vertical: 'middle', horizontal: ci === 1 ? 'left' : 'right' };
+        cell.border = thinBorder;
+      }
+    });
+
+    wsSum.getCell(24, 1).value = 'TOTAL';
+    wsSum.getCell(24, 2).value = { formula: '=SUM(B19:B23)' };
+    wsSum.getCell(24, 3).value = { formula: '=SUM(C19:C23)' };
+    wsSum.getCell(24, 4).value = { formula: '=SUM(D19:D23)' };
+    wsSum.getCell(24, 5).value = { formula: '=SUM(E19:E23)' };
+    wsSum.getCell(24, 2).numFmt = '#,##0';
+    [3, 4, 5].forEach(ci => wsSum.getCell(24, ci).numFmt = '#,##0.00');
+    for (let ci = 1; ci <= 5; ci++) {
+      const cell = wsSum.getCell(24, ci);
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: C_TOTAL_GRAY } };
+      cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: C_TEXT_DARK } };
+      cell.alignment = { vertical: 'middle', horizontal: ci === 1 ? 'left' : 'right' };
+      cell.border = totalBorder;
+    }
+
+    // Section 3: Top 5 Outstanding Balances (Risk Watchlist)
+    wsSum.mergeCells('A26:E26');
+    wsSum.getCell('A26').value = '3. TOP 5 OUTSTANDING BALANCES (RISK WATCHLIST)';
+    wsSum.getCell('A26').font  = { name: 'Calibri', size: 11, bold: true, color: { argb: C_DARK_GREEN } };
+
+    ['Loan ID', 'Client Name', 'Penalty (GHS)', 'Balance Due (GHS)', 'Next Due Date'].forEach((h, i) => {
+      const cell = wsSum.getCell(27, i + 1);
+      cell.value = h;
+      cell.fill  = { type: 'pattern', pattern: 'solid', fgColor: { argb: C_DARK_GREEN } };
+      cell.font  = { name: 'Calibri', size: 10, bold: true, color: { argb: C_WHITE } };
+      cell.alignment = { vertical: 'middle', horizontal: (i === 2 || i === 3) ? 'right' : 'left' };
+      cell.border = thinBorder;
+    });
+
+    const ranked = sortedLoans
+      .map((l, idx) => ({ rowNum: startRow + idx, bal: getBalanceEx(l).balance }))
+      .filter(x => x.bal > 0)
+      .sort((a, b) => b.bal - a.bal)
+      .slice(0, 5);
+
+    for (let i = 0; i < 5; i++) {
+      const r = 28 + i;
+      const bg = i % 2 === 1 ? C_ZEBRA_GREEN : C_WHITE;
+      const item = ranked[i];
+      if (item) {
+        wsSum.getCell(r, 1).value = { formula: `='Loan Portfolio'!A${item.rowNum}` };
+        wsSum.getCell(r, 2).value = { formula: `='Loan Portfolio'!B${item.rowNum}` };
+        wsSum.getCell(r, 3).value = { formula: `='Loan Portfolio'!H${item.rowNum}` };
+        wsSum.getCell(r, 4).value = { formula: `='Loan Portfolio'!K${item.rowNum}` };
+        wsSum.getCell(r, 5).value = { formula: `='Loan Portfolio'!L${item.rowNum}` };
+      } else {
+        wsSum.getCell(r, 1).value = '—';
+        wsSum.getCell(r, 2).value = 'No overdue/active balance';
+        wsSum.getCell(r, 3).value = 0;
+        wsSum.getCell(r, 4).value = 0;
+        wsSum.getCell(r, 5).value = '—';
+      }
+      wsSum.getCell(r, 3).numFmt = '#,##0.00';
+      wsSum.getCell(r, 4).numFmt = '#,##0.00';
+      for (let ci = 1; ci <= 5; ci++) {
+        const cell = wsSum.getCell(r, ci);
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
+        cell.font = { name: 'Calibri', size: 10, bold: ci === 4, color: { argb: C_TEXT_DARK } };
+        cell.alignment = { vertical: 'middle', horizontal: (ci === 3 || ci === 4) ? 'right' : 'left' };
+        cell.border = thinBorder;
+      }
+    }
+
+    wsSum.columns = [
+      { width: 34 }, { width: 22 }, { width: 18 }, { width: 18 },
+      { width: 32 }, { width: 18 }, { width: 14 }, { width: 14 }, { width: 14 }
+    ];
+
+    // ============================================================
+    //  SHEET 2: LOAN PORTFOLIO (ALL LOANS + LIVE FORMULAS)
+    // ============================================================
+    const wsPort = wb.addWorksheet('Loan Portfolio', {
+      pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 }
+    });
+    wsPort.views = [{ state: 'frozen', ySplit: 6, showGridLines: true }];
+
+    wsPort.mergeCells('A1:N1');
+    wsPort.getCell('A1').value = 'LOAN PORTFOLIO & REPAYMENT SCHEDULE (GHS)';
+    wsPort.getCell('A1').fill  = { type: 'pattern', pattern: 'solid', fgColor: { argb: C_DARK_GREEN } };
+    wsPort.getCell('A1').font  = { name: 'Calibri', size: 15, bold: true, color: { argb: C_WHITE } };
+    wsPort.getCell('A1').alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+    wsPort.getRow(1).height = 30;
+
+    wsPort.mergeCells('A2:N2');
+    wsPort.getCell('A2').value = `4% Upfront Processing Fee | 10% Monthly Interest | Itemized Penalties & Exact Balances | Currency: Ghana Cedis (GHS) | Exported ${todayStr}`;
+    wsPort.getCell('A2').fill  = { type: 'pattern', pattern: 'solid', fgColor: { argb: C_MID_GREEN } };
+    wsPort.getCell('A2').font  = { name: 'Calibri', size: 10, color: { argb: 'FFE2E8F0' } };
+    wsPort.getCell('A2').alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+    wsPort.getRow(2).height = 20;
+
+    wsPort.getCell('A4').value = 'Monthly Interest Rate:';
+    wsPort.getCell('A4').font  = { name: 'Calibri', size: 10, bold: true, color: { argb: C_TEXT_DARK } };
+    wsPort.getCell('B4').value = 0.10;
+    wsPort.getCell('B4').numFmt = '0.00%';
+    wsPort.getCell('B4').fill  = { type: 'pattern', pattern: 'solid', fgColor: { argb: C_CREAM_INPUT } };
+    wsPort.getCell('B4').font  = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F5132' } };
+    wsPort.getCell('B4').border = thinBorder;
+
+    wsPort.getCell('C4').value = 'Processing Fee Rate:';
+    wsPort.getCell('C4').font  = { name: 'Calibri', size: 10, bold: true, color: { argb: C_TEXT_DARK } };
+    wsPort.getCell('D4').value = 0.04;
+    wsPort.getCell('D4').numFmt = '0.00%';
+    wsPort.getCell('D4').fill  = { type: 'pattern', pattern: 'solid', fgColor: { argb: C_CREAM_INPUT } };
+    wsPort.getCell('D4').font  = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F5132' } };
+    wsPort.getCell('D4').border = thinBorder;
+
+    wsPort.mergeCells('E4:N4');
+    wsPort.getCell('E4').value = 'Note: Processing Fee (4% of Principal) is deducted upfront upon disbursement (Net Disbursed = Principal - Fee), while Total Repayment = Principal + Interest (10%/mo) + Penalty, matching Paid & Balance Due exactly.';
+    wsPort.getCell('E4').font  = { name: 'Calibri', size: 9, italic: true, color: { argb: C_TEXT_MUTED } };
+    wsPort.getCell('E4').alignment = { vertical: 'middle', wrapText: true };
+    wsPort.getRow(4).height = 24;
+
+    const portHeaders = [
+      'Loan ID', 'Client Name', 'Principal (GHS)', 'Processing Fee (4%)',
+      'Net Disbursed (GHS)', 'Tenure (Months)', 'Interest (10%/mo)', 'Penalty (GHS)',
+      'Total Repayment (GHS)', 'Amount Paid (GHS)', 'Balance Due (GHS)',
+      'Next Due Date', 'Progress', 'Status'
+    ];
+    portHeaders.forEach((h, i) => {
+      const cell = wsPort.getCell(6, i + 1);
+      cell.value = h;
+      cell.fill  = { type: 'pattern', pattern: 'solid', fgColor: { argb: C_DARK_GREEN } };
+      cell.font  = { name: 'Calibri', size: 10, bold: true, color: { argb: C_WHITE } };
+      cell.alignment = { vertical: 'middle', horizontal: (i >= 2 && i <= 10) ? 'right' : (i === 12 ? 'center' : 'left'), wrapText: true };
+      cell.border = thinBorder;
+    });
+    wsPort.getRow(6).height = 26;
+
+    sortedLoans.forEach((loan, idx) => {
+      const r = startRow + idx;
+      const bg = idx % 2 === 1 ? C_ZEBRA_GREEN : C_WHITE;
+      const cl = cache.clients.find(c => c.id === loan.clientId);
+      const balEx = getBalanceEx(loan);
+      const nd = getNextDue(loan);
+      const pct = balEx.total > 0 ? Math.min(1, Math.round((balEx.paid / balEx.total) * 100) / 100) : 1;
+      const stLabel = classifyLoanExportStatus(loan);
+
+      wsPort.getCell(r, 1).value  = loan.id;
+      wsPort.getCell(r, 2).value  = cl ? cl.name : loan.clientId;
+      wsPort.getCell(r, 3).value  = Number(loan.principal || 0);
+      wsPort.getCell(r, 4).value  = { formula: `=ROUND(C${r}*$D$4,2)` };
+      wsPort.getCell(r, 5).value  = { formula: `=ROUND(C${r}-D${r},2)` };
+      wsPort.getCell(r, 6).value  = Number(loan.tenure || 0);
+      wsPort.getCell(r, 7).value  = { formula: `=ROUND(C${r}*$B$4*F${r},2)` };
+      wsPort.getCell(r, 8).value  = Number(balEx.penaltyTotal || 0);
+      wsPort.getCell(r, 9).value  = { formula: `=ROUND(C${r}+G${r}+H${r},2)` };
+      wsPort.getCell(r, 10).value = Number(balEx.paid || 0);
+      wsPort.getCell(r, 11).value = { formula: `=ROUND(I${r}-J${r},2)` };
+      wsPort.getCell(r, 12).value = (nd && stLabel.startsWith('Active')) ? fmtD(nd) : '—';
+      wsPort.getCell(r, 13).value = pct;
+      wsPort.getCell(r, 14).value = stLabel;
+
+      [3, 4, 5, 7, 8, 9, 10, 11].forEach(ci => wsPort.getCell(r, ci).numFmt = '#,##0.00');
+      wsPort.getCell(r, 6).numFmt  = '0';
+      wsPort.getCell(r, 13).numFmt = '0%';
+
+      for (let ci = 1; ci <= 14; ci++) {
+        const cell = wsPort.getCell(r, ci);
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
+        cell.font = { name: 'Calibri', size: 10, bold: (ci === 1 || ci === 9 || ci === 11), color: { argb: C_TEXT_DARK } };
+        cell.alignment = { vertical: 'middle', horizontal: (ci >= 3 && ci <= 11) ? 'right' : (ci === 13 ? 'center' : 'left') };
+        cell.border = thinBorder;
+      }
+      wsPort.getRow(r).height = 20;
+    });
+
+    // Portfolio Totals Row
+    wsPort.getCell(totalRow, 1).value  = 'TOTAL';
+    wsPort.getCell(totalRow, 2).value  = { formula: `=COUNTA(A${startRow}:A${endRow})&" Loans"` };
+    wsPort.getCell(totalRow, 3).value  = { formula: `=SUM(C${startRow}:C${endRow})` };
+    wsPort.getCell(totalRow, 4).value  = { formula: `=SUM(D${startRow}:D${endRow})` };
+    wsPort.getCell(totalRow, 5).value  = { formula: `=SUM(E${startRow}:E${endRow})` };
+    wsPort.getCell(totalRow, 6).value  = { formula: `=AVERAGE(F${startRow}:F${endRow})` };
+    wsPort.getCell(totalRow, 7).value  = { formula: `=SUM(G${startRow}:G${endRow})` };
+    wsPort.getCell(totalRow, 8).value  = { formula: `=SUM(H${startRow}:H${endRow})` };
+    wsPort.getCell(totalRow, 9).value  = { formula: `=SUM(I${startRow}:I${endRow})` };
+    wsPort.getCell(totalRow, 10).value = { formula: `=SUM(J${startRow}:J${endRow})` };
+    wsPort.getCell(totalRow, 11).value = { formula: `=SUM(K${startRow}:K${endRow})` };
+    wsPort.getCell(totalRow, 12).value = '—';
+    wsPort.getCell(totalRow, 13).value = { formula: `=J${totalRow}/I${totalRow}` };
+    wsPort.getCell(totalRow, 14).value = 'Portfolio Total';
+
+    [3, 4, 5, 7, 8, 9, 10, 11].forEach(ci => wsPort.getCell(totalRow, ci).numFmt = '#,##0.00');
+    wsPort.getCell(totalRow, 6).numFmt  = '0.0" mos"';
+    wsPort.getCell(totalRow, 13).numFmt = '0.0%';
+
+    for (let ci = 1; ci <= 14; ci++) {
+      const cell = wsPort.getCell(totalRow, ci);
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: C_TOTAL_GRAY } };
+      cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: C_TEXT_DARK } };
+      cell.alignment = { vertical: 'middle', horizontal: (ci >= 3 && ci <= 11) ? 'right' : (ci === 13 ? 'center' : 'left') };
+      cell.border = totalBorder;
+    }
+    wsPort.getRow(totalRow).height = 22;
+
+    wsPort.columns = [
+      { width: 13 }, { width: 26 }, { width: 16 }, { width: 16 },
+      { width: 17 }, { width: 14 }, { width: 16 }, { width: 14 },
+      { width: 18 }, { width: 16 }, { width: 16 }, { width: 15 },
+      { width: 11 }, { width: 23 }
+    ];
+
+    // ============================================================
+    //  SHEET 3: ALL TRANSACTIONS & CASH AT HAND LEDGER
+    // ============================================================
+    const wsTx = wb.addWorksheet('Transactions & Cash Ledger', {
+      pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 }
+    });
+    wsTx.views = [{ state: 'frozen', ySplit: 6, showGridLines: true }];
+
+    wsTx.mergeCells('A1:H1');
+    wsTx.getCell('A1').value = 'ALL TRANSACTIONS & CASH AT HAND LEDGER (GHS)';
+    wsTx.getCell('A1').fill  = { type: 'pattern', pattern: 'solid', fgColor: { argb: C_DARK_GREEN } };
+    wsTx.getCell('A1').font  = { name: 'Calibri', size: 15, bold: true, color: { argb: C_WHITE } };
+    wsTx.getCell('A1').alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+    wsTx.getRow(1).height = 30;
+
+    wsTx.mergeCells('A2:H2');
+    wsTx.getCell('A2').value = `Chronological Log of Loan Disbursements, Client Repayments & Cash at Hand Adjustments | Current Cash at Hand: ${fmt(cashM.cashAtHand)} | As of ${todayStr}`;
+    wsTx.getCell('A2').fill  = { type: 'pattern', pattern: 'solid', fgColor: { argb: C_MID_GREEN } };
+    wsTx.getCell('A2').font  = { name: 'Calibri', size: 10, color: { argb: 'FFE2E8F0' } };
+    wsTx.getCell('A2').alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+    wsTx.getRow(2).height = 20;
+
+    // Summary strip on Row 4
+    wsTx.getCell('A4').value = 'Total Cash Inflows:';
+    wsTx.getCell('A4').font  = { name: 'Calibri', size: 10, bold: true, color: { argb: C_TEXT_DARK } };
+    wsTx.getCell('C4').value = 'Total Cash Outflows:';
+    wsTx.getCell('C4').font  = { name: 'Calibri', size: 10, bold: true, color: { argb: C_TEXT_DARK } };
+    wsTx.getCell('E4').value = 'Current Cash at Hand:';
+    wsTx.getCell('E4').font  = { name: 'Calibri', size: 10, bold: true, color: { argb: C_DARK_GREEN } };
+    wsTx.getRow(4).height = 22;
+
+    const txHeaders = ['Date', 'Transaction Type', 'Client / Category', 'Reference', 'Description', 'Cash In (GHS)', 'Cash Out (GHS)', 'Running Cash at Hand (GHS)'];
+    txHeaders.forEach((h, i) => {
+      const cell = wsTx.getCell(6, i + 1);
+      cell.value = h;
+      cell.fill  = { type: 'pattern', pattern: 'solid', fgColor: { argb: C_DARK_GREEN } };
+      cell.font  = { name: 'Calibri', size: 10, bold: true, color: { argb: C_WHITE } };
+      cell.alignment = { vertical: 'middle', horizontal: i >= 5 ? 'right' : 'left' };
+      cell.border = thinBorder;
+    });
+    wsTx.getRow(6).height = 24;
+
+    const ledgerChrono = buildCashLedger();
+    const txStart = 7;
+    const txEnd   = Math.max(txStart, txStart + ledgerChrono.length - 1);
+    const txTot   = txEnd + 1;
+
+    wsTx.getCell('B4').value = { formula: `=SUM(F${txStart}:F${txEnd})` };
+    wsTx.getCell('B4').numFmt = '#,##0.00';
+    wsTx.getCell('B4').font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F5132' } };
+
+    wsTx.getCell('D4').value = { formula: `=SUM(G${txStart}:G${txEnd})` };
+    wsTx.getCell('D4').numFmt = '#,##0.00';
+    wsTx.getCell('D4').font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFB91C1C' } };
+
+    wsTx.getCell('F4').value = { formula: `=B4-D4` };
+    wsTx.getCell('F4').numFmt = '#,##0.00';
+    wsTx.getCell('F4').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: C_MINT_ACCENT } };
+    wsTx.getCell('F4').font = { name: 'Calibri', size: 11, bold: true, color: { argb: C_DARK_GREEN } };
+    wsTx.getCell('F4').border = thinBorder;
+
+    ledgerChrono.forEach((it, idx) => {
+      const r = txStart + idx;
+      const bg = idx % 2 === 1 ? C_ZEBRA_GREEN : C_WHITE;
+      wsTx.getCell(r, 1).value = fmtD(it.date);
+      wsTx.getCell(r, 2).value = it.type;
+      wsTx.getCell(r, 3).value = it.party;
+      wsTx.getCell(r, 4).value = it.reference;
+      wsTx.getCell(r, 5).value = it.description;
+      wsTx.getCell(r, 6).value = it.inAmount;
+      wsTx.getCell(r, 7).value = it.outAmount;
+      wsTx.getCell(r, 8).value = idx === 0
+        ? { formula: `=ROUND(F${r}-G${r},2)` }
+        : { formula: `=ROUND(H${r - 1}+F${r}-G${r},2)` };
+
+      [6, 7, 8].forEach(ci => wsTx.getCell(r, ci).numFmt = '#,##0.00');
+      for (let ci = 1; ci <= 8; ci++) {
+        const cell = wsTx.getCell(r, ci);
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
+        cell.font = { name: 'Calibri', size: 10, bold: ci === 8, color: { argb: C_TEXT_DARK } };
+        cell.alignment = { vertical: 'middle', horizontal: ci >= 6 ? 'right' : 'left' };
+        cell.border = thinBorder;
+      }
+      wsTx.getRow(r).height = 20;
+    });
+
+    wsTx.getCell(txTot, 1).value = 'TOTAL';
+    wsTx.getCell(txTot, 2).value = { formula: `=COUNTA(A${txStart}:A${txEnd})&" Entries"` };
+    wsTx.getCell(txTot, 6).value = { formula: `=SUM(F${txStart}:F${txEnd})` };
+    wsTx.getCell(txTot, 7).value = { formula: `=SUM(G${txStart}:G${txEnd})` };
+    wsTx.getCell(txTot, 8).value = { formula: `=F${txTot}-G${txTot}` };
+    [6, 7, 8].forEach(ci => wsTx.getCell(txTot, ci).numFmt = '#,##0.00');
+    for (let ci = 1; ci <= 8; ci++) {
+      const cell = wsTx.getCell(txTot, ci);
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: C_TOTAL_GRAY } };
+      cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: C_TEXT_DARK } };
+      cell.alignment = { vertical: 'middle', horizontal: ci >= 6 ? 'right' : 'left' };
+      cell.border = totalBorder;
+    }
+    wsTx.getRow(txTot).height = 22;
+
+    wsTx.columns = [
+      { width: 15 }, { width: 20 }, { width: 25 }, { width: 16 },
+      { width: 34 }, { width: 17 }, { width: 17 }, { width: 24 }
+    ];
+
+    // Download file in browser
+    const buffer = await wb.xlsx.writeBuffer();
+    const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Emmanuel_Sons_Loan_Portfolio_${fileDate}.xlsx`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+
+    showToast('Excel workbook downloaded!');
+  } catch (e) {
+    console.error(e);
+    showToast('Failed to export Excel workbook: ' + e.message, 'error');
+  }
+  hideLoading();
+}
+window.exportPortfolioExcel = exportPortfolioExcel;
+
+
 // ================================================================
 //  MOBILE NAV
 // ================================================================
 const MNAV_PAGES = ['dashboard','clients','loans','repayments'];
-const DRAWER_PAGES = ['penalties','statements','pnl','settings'];
+const DRAWER_PAGES = ['penalties','statements','pnl','cash','settings'];
 
 function mNavGo(page) {
   // Update bottom bar active states
@@ -2763,6 +3824,10 @@ window.doLogout = function() {
     <button class="drawer-item" id="drawer-pnl" onclick="mNavGo('pnl');closeMobileDrawer()">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/><polyline points="2 20 22 20"/></svg>
       Profit &amp; Loss
+    </button>
+    <button class="drawer-item" id="drawer-cash" onclick="mNavGo('cash');closeMobileDrawer()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg>
+      Cash at Hand
     </button>
     <button class="drawer-item" id="drawer-settings" onclick="mNavGo('settings');closeMobileDrawer()">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
